@@ -42,8 +42,16 @@ function $samePrice(instrumentId, a, b) {
     return Math.abs(a - b) < tick / 2;
 }
 
-function $toast(text) {
-    try { Framework.CreateToast({ title: "RR Keeper", text: text }); } catch (e) { }
+function $toast(text, isError) {
+    // Messages stay on screen for 60 seconds (or until you click them).
+    try {
+        Framework.CreateToast({
+            title: "RR Keeper",
+            text: text,
+            lifespan: 60,
+            toastClass: isError ? "ToastError" : "ToastSuccess"
+        });
+    } catch (e) { }
 }
 
 function $errorText(r) {
@@ -146,7 +154,8 @@ function $check(orderId) {
             $known[orderId] = { type: type, entry: entry, sl: sl, tp: tp };
             var why = cancelled ? "the change was cancelled at the confirmation pop-up"
                                 : $errorText(r);
-            $toast("Couldn't update " + sym + ": " + why);
+            $toast("Couldn't update " + sym + ": " + why
+                   + "  [tried SL " + $fmt(sym, newSL) + ", TP " + $fmt(sym, newTP) + "]", true);
         } else {
             $toast(sym + ": " + (useTP ? "Stop Loss moved to " + $fmt(sym, newSL) : "Take Profit moved to " + $fmt(sym, newTP))
                    + "  (" + $ratioText() + ")");
@@ -178,6 +187,6 @@ if (!(REWARD_RATIO > 0)) {
     $checkAll();
     setInterval($checkAll, 1000);
 
-    Framework.CreateToast({ title: "RR Keeper ON", text: "Ratio " + $ratioText() + ". Leave this running while you trade." });
+    $toast("ON. Ratio " + $ratioText() + ". Leave this running while you trade.");
     // The script keeps running until you stop it (it never calls EndScript).
 }
