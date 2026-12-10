@@ -43,12 +43,12 @@ function $samePrice(instrumentId, a, b) {
 }
 
 function $toast(text, isError) {
-    // Messages stay on screen for 60 seconds (or until you click them).
+    // Normal messages vanish after 4 seconds, problems after 20. Click one to close it sooner.
     try {
         Framework.CreateToast({
             title: "RR Keeper",
             text: text,
-            lifespan: 60,
+            lifespan: isError ? 20 : 4,
             toastClass: isError ? "ToastError" : "ToastSuccess"
         });
     } catch (e) { }
