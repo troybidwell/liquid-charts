@@ -42,6 +42,29 @@ function $samePrice(instrumentId, a, b) {
     return Math.abs(a - b) < tick / 2;
 }
 
+function $toast(text) {
+    try { Framework.CreateToast({ title: "RR Keeper", text: text }); } catch (e) { }
+}
+
+function $errorText(r) {
+    try {
+        var t = Framework.Translation.TranslateError(r);
+        if (t) return t;
+    } catch (e) { }
+    return "error code " + (r ? r.code : "unknown") + " (it may be too close to the current price)";
+}
+
+function $checkAll() {
+    Framework.Orders.forEach(function (orderId) {
+        try { $check(orderId); } catch (e) { console.error("RR Keeper", e); }
+    });
+}
+
+function $fmt(instrumentId, price) {
+    var m = $market(instrumentId);
+    return price.toFixed((m && m.digits) ? m.digits : 5);
+}
+
 function $ratioText() {
     return "1:" + String(Math.round(REWARD_RATIO * 100) / 100);
 }
@@ -116,16 +139,17 @@ function $check(orderId) {
         tp: newTP
     }, function (Msg) {
         var r = Msg && Msg.result;
-        var failed = !r || r.isError || r.code === FXB.ErrorCodes.CANCELLED;
+        var cancelled = r && r.code === FXB.ErrorCodes.CANCELLED;
+        var failed = !r || r.isError || cancelled;
         if (failed) {
             // Keep your values, so we don't keep retrying the same change.
             $known[orderId] = { type: type, entry: entry, sl: sl, tp: tp };
-            if (r && r.isError) {
-                Framework.CreateToast({
-                    title: "RR Keeper",
-                    text: "Couldn't update " + sym + " (it may be too close to the current price)."
-                });
-            }
+            var why = cancelled ? "the change was cancelled at the confirmation pop-up"
+                                : $errorText(r);
+            $toast("Couldn't update " + sym + ": " + why);
+        } else {
+            $toast(sym + ": " + (useTP ? "Stop Loss moved to " + $fmt(sym, newSL) : "Take Profit moved to " + $fmt(sym, newTP))
+                   + "  (" + $ratioText() + ")");
         }
         $busyUntil[orderId] = Date.now() + $WAIT_MS;
         setTimeout(function () { $check(orderId); }, $WAIT_MS + 100);
@@ -134,31 +158,25 @@ function $check(orderId) {
 
 // ---- Startup ----
 if (!(REWARD_RATIO > 0)) {
-    Framework.CreateToast({ title: "RR Keeper", text: "REWARD_RATIO must be bigger than 0 (e.g. 1, 2 or 3)." });
+    $toast("REWARD_RATIO must be bigger than 0 (e.g. 1, 2 or 3).");
     Framework.EndScript();
 } else {
     Framework.OnMessage = function (Msg) {
-        if (Msg.is(FXB.MessageTypes.ORDER_OPEN)) {
-            (Msg.ordersOpened || []).forEach(function (o) { $check(o.orderId); });
-        }
-        if (Msg.is(FXB.MessageTypes.ORDER_CHANGE)) {
-            var watch = FXB.UpdateFlags.FLAG_ORDER_SLTP
-                      | FXB.UpdateFlags.FLAG_ORDER_OPENPRICE
-                      | FXB.UpdateFlags.FLAG_ORDER_TYPE;
-            (Msg.ordersChanged || []).forEach(function (o) {
-                if (o.updateMarker & watch) $check(o.orderId);
-            });
-        }
+        if (!Msg) return;
         if (Msg.is(FXB.MessageTypes.ORDER_CLOSE)) {
             (Msg.ordersClosed || []).forEach(function (o) {
                 delete $known[o.orderId];
                 delete $busyUntil[o.orderId];
             });
         }
+        if (Msg.is(FXB.MessageTypes.ORDER_OPEN) || Msg.is(FXB.MessageTypes.ORDER_CHANGE)) {
+            $checkAll();
+        }
     };
 
-    // Check everything that's already open.
-    Framework.Orders.forEach(function (orderId) { $check(orderId); });
+    // Check everything that's already open, then keep checking once a second as a backup.
+    $checkAll();
+    setInterval($checkAll, 1000);
 
     Framework.CreateToast({ title: "RR Keeper ON", text: "Ratio " + $ratioText() + ". Leave this running while you trade." });
     // The script keeps running until you stop it (it never calls EndScript).
